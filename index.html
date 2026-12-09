@@ -1444,8 +1444,8 @@ function exportPdf() {
 
   const right = { halign: 'right' };
   const columnStyles = monthly
-    ? { 0: { halign: 'center', cellWidth: 11 }, 2: { halign: 'right', cellWidth: 24 }, 3: right, 4: right, 5: right }
-    : { 0: { halign: 'center', cellWidth: 10 }, 1: { cellWidth: 18 }, 2: { cellWidth: 22 }, 4: { halign: 'right', cellWidth: 27 }, 5: { halign: 'right', cellWidth: 24 }, 6: { halign: 'right', cellWidth: 27 } };
+    ? { 0: { halign: 'center', cellWidth: 11 }, 2: { halign: 'center', cellWidth: 24 }, 3: right, 4: right, 5: right }
+    : { 0: { halign: 'center', cellWidth: 10 }, 1: { halign: 'center', cellWidth: 18 }, 2: { halign: 'center', cellWidth: 22 }, 4: { halign: 'right', cellWidth: 27 }, 5: { halign: 'right', cellWidth: 24 }, 6: { halign: 'right', cellWidth: 27 } };
 
   doc.autoTable({
     head: [head], body, foot: [foot], startY: 52,
@@ -1455,7 +1455,7 @@ function exportPdf() {
     headStyles: { fillColor: 232, textColor: 0, fontStyle: 'bold', halign: 'center' },
     footStyles: { fillColor: 232, textColor: 0, fontStyle: 'bold' },
     columnStyles,
-    didParseCell: d => { if (d.section === 'foot' && d.column.index >= (monthly ? 2 : 4)) d.cell.styles.halign = 'right'; }
+    didParseCell: d => { if (d.section === 'foot' && d.column.index >= (monthly ? 2 : 4)) d.cell.styles.halign = monthly && d.column.index === 2 ? 'center' : 'right'; }
   });
 
   /* nomor halaman */
