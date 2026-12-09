@@ -18,6 +18,8 @@
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
 <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/jspdf@2.5.1/dist/jspdf.umd.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/jspdf-autotable@3.8.2/dist/jspdf.plugin.autotable.min.js"></script>
 <script>
   // terapkan tema, warna, dan model tampilan sebelum halaman tampil supaya tidak berkedip
   // Bawaan selalu TERANG (walaupun HP dalam mode gelap). Mode gelap hanya aktif bila dipilih manual.
@@ -612,10 +614,16 @@ tfoot td{font-weight:800; border-bottom:0; border-top:2px solid var(--ink); back
           <button type="button" data-t="cust" aria-pressed="false">Ringkasan customer</button>
           <button type="button" data-t="bulan" aria-pressed="false">Per bulan</button>
         </div>
+        <div class="actions">
+        <button class="btn primary" id="btnPdf" type="button">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6M8 13h8M8 17h8"/></svg>
+          <span>Simpan PDF</span>
+        </button>
         <button class="btn" id="btnCsv" type="button">
           <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12M7 10l5 5 5-5M4 21h16"/></svg>
           <span class="t">Unduh CSV</span>
         </button>
+        </div>
       </div>
       <div class="tbl-wrap">
         <table>
@@ -1370,6 +1378,7 @@ function renderTable(rows) {
 
   $('pInfo').textContent = data.length ? `Menampilkan ${start + 1}–${start + slice.length} dari ${num(data.length)}` : 'Tidak ada data';
   $('pPrev').disabled = S.page <= 1; $('pNext').disabled = S.page >= pages;
+  $('btnPdf').hidden = tab === 'cust';
   $('dupNote').hidden = !(tab === 'nota' && anyDup);
   document.querySelectorAll('[data-t]').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.t === tab)));
 }
@@ -1390,6 +1399,73 @@ function exportCsv() {
   a.download = `omzet_${S.tab === 'bulan' ? 'perbulan_' : ''}${S.f.from || 'semua'}_${S.f.to || 'periode'}.csv`;
   document.body.appendChild(a); a.click(); a.remove();
   setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+}
+
+/* ---------- laporan PDF (A4) ---------- */
+const COMPANY = 'MERDEKA JAYA';
+
+function exportPdf() {
+  if (!window.jspdf) return toast('Pembuat PDF belum termuat. Periksa internet lalu muat ulang halaman.');
+  const monthly = S.tab === 'bulan';
+  const rows = filterRows(S.f.from, S.f.to, S.f.q).sort((a, b) => a.tgl.localeCompare(b.tgl) || cmp(a.nota, b.nota));
+  if (!rows.length) return toast('Tidak ada data untuk disimpan.');
+
+  const doc = new window.jspdf.jsPDF({ unit: 'mm', format: 'a4', orientation: 'portrait' });
+  const W = doc.internal.pageSize.getWidth(), H = doc.internal.pageSize.getHeight(), M = 14;
+  const months = monthly ? monthAgg(rows) : [];
+  const tp = sum(rows, 'penjualan'), tn = sum(rows, 'ppn'), tu = sum(rows, 'piutang');
+
+  const dates = rows.map(r => r.tgl);
+  const from = S.f.from || dates[0], to = dates[dates.length - 1];   // sampai data terakhir
+  const custs = [...new Set(rows.map(r => r.customer))];
+  const q = S.f.q.trim();
+  const custLabel = custs.length === 1 ? custs[0] : q ? `${custs.length} customer (pencarian "${q}")` : `Semua customer (${custs.length})`;
+  const now = new Date().toLocaleDateString('id-ID', { day: 'numeric', month: 'long', year: 'numeric' });
+
+  /* kop laporan */
+  doc.setTextColor(0);
+  doc.setFont('helvetica', 'bold').setFontSize(16).text(COMPANY, W / 2, 17, { align: 'center' });
+  doc.setFontSize(12).text(monthly ? 'LAPORAN PENJUALAN PER BULAN' : 'LAPORAN DAFTAR NOTA PENJUALAN', W / 2, 24, { align: 'center' });
+  doc.setDrawColor(0).setLineWidth(0.7).line(M, 28, W - M, 28);
+  doc.setLineWidth(0.2).line(M, 29.2, W - M, 29.2);
+
+  doc.setFont('helvetica', 'normal').setFontSize(9.5);
+  [['Periode', `${fmtDate(from)} s/d ${fmtDate(to)}`], ['Customer', custLabel], ['Tanggal cetak', now]]
+    .forEach(([k, v], i) => { const y = 36 + i * 5; doc.text(k, M, y); doc.text(': ' + v, M + 28, y); });
+
+  const head = monthly
+    ? ['No', 'Bulan', 'Jumlah Nota', 'Penjualan (Rp)', 'PPN 11% (Rp)', 'Piutang (Rp)']
+    : ['No', 'No. Nota', 'Tanggal', 'Nama Customer', 'Penjualan (Rp)', 'PPN 11% (Rp)', 'Piutang (Rp)'];
+  const body = monthly
+    ? months.map((r, i) => [i + 1, monthLabel(r.bulan), num(r.nota), num(r.penjualan), num(r.ppn), num(r.piutang)])
+    : rows.map((r, i) => [i + 1, r.nota, fmtDate(r.tgl), r.customer, num(r.penjualan), num(r.ppn), num(r.piutang)]);
+  const label = { content: monthly ? 'TOTAL' : `TOTAL (${num(rows.length)} nota)`, colSpan: monthly ? 2 : 4, styles: { halign: 'left' } };
+  const foot = [label].concat(monthly ? [num(rows.length)] : [], [num(tp), num(tn), num(tu)]);
+
+  const right = { halign: 'right' };
+  const columnStyles = monthly
+    ? { 0: { halign: 'center', cellWidth: 11 }, 2: { halign: 'right', cellWidth: 24 }, 3: right, 4: right, 5: right }
+    : { 0: { halign: 'center', cellWidth: 10 }, 1: { cellWidth: 18 }, 2: { cellWidth: 22 }, 4: { halign: 'right', cellWidth: 27 }, 5: { halign: 'right', cellWidth: 24 }, 6: { halign: 'right', cellWidth: 27 } };
+
+  doc.autoTable({
+    head: [head], body, foot: [foot], startY: 52,
+    margin: { left: M, right: M, top: 16, bottom: 18 },
+    theme: 'grid', showFoot: 'lastPage',
+    styles: { font: 'helvetica', fontSize: monthly ? 9.5 : 8, cellPadding: monthly ? 2.4 : 1.7, textColor: 20, lineColor: 150, lineWidth: 0.15, fillColor: 255, valign: 'middle' },
+    headStyles: { fillColor: 232, textColor: 0, fontStyle: 'bold', halign: 'center' },
+    footStyles: { fillColor: 232, textColor: 0, fontStyle: 'bold' },
+    columnStyles,
+    didParseCell: d => { if (d.section === 'foot' && d.column.index >= (monthly ? 2 : 4)) d.cell.styles.halign = 'right'; }
+  });
+
+  /* nomor halaman */
+  const n = doc.getNumberOfPages();
+  for (let i = 1; i <= n; i++) {
+    doc.setPage(i); doc.setFontSize(8).setTextColor(100);
+    doc.text(`${COMPANY} - ${monthly ? 'Penjualan per Bulan' : 'Daftar Nota'}`, M, H - 9);
+    doc.text(`Halaman ${i} dari ${n}`, W - M, H - 9, { align: 'right' });
+  }
+  doc.save(`laporan_${monthly ? 'perbulan' : 'daftar_nota'}_${from}_${to}.pdf`);
 }
 
 /* ============================================================
@@ -1479,6 +1555,7 @@ $('tHead').addEventListener('click', e => {
 $('pPrev').addEventListener('click', () => { S.page--; render(); });
 $('pNext').addEventListener('click', () => { S.page++; render(); });
 $('btnCsv').addEventListener('click', exportCsv);
+$('btnPdf').addEventListener('click', exportPdf);
 
 /* ============================================================
    PASANG SEBAGAI APLIKASI (PWA)
