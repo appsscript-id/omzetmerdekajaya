@@ -610,6 +610,7 @@ tfoot td{font-weight:800; border-bottom:0; border-top:2px solid var(--ink); back
         <div class="seg" role="group" aria-label="Jenis tabel">
           <button type="button" data-t="nota" aria-pressed="true">Daftar nota</button>
           <button type="button" data-t="cust" aria-pressed="false">Ringkasan customer</button>
+          <button type="button" data-t="bulan" aria-pressed="false">Per bulan</button>
         </div>
         <button class="btn" id="btnCsv" type="button">
           <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12M7 10l5 5 5-5M4 21h16"/></svg>
@@ -770,7 +771,7 @@ const S = {
   f: { month: 'all', from: '', to: '', q: '' },
   gran: 'auto',
   tab: 'nota', page: 1,
-  sort: { nota: { k: 'tgl', d: -1 }, cust: { k: 'penjualan', d: -1 } },
+  sort: { nota: { k: 'tgl', d: -1 }, cust: { k: 'penjualan', d: -1 }, bulan: { k: 'bulan', d: 1 } },
   charts: {}, loaded: false, pin: ''
 };
 
@@ -780,7 +781,7 @@ function resetView() {
   S.loadedOnce = false;          // supaya periode kembali ke "Semua periode"
   S.gran = 'auto';
   S.tab = 'nota'; S.page = 1;
-  S.sort = { nota: { k: 'tgl', d: -1 }, cust: { k: 'penjualan', d: -1 } };
+  S.sort = { nota: { k: 'tgl', d: -1 }, cust: { k: 'penjualan', d: -1 }, bulan: { k: 'bulan', d: 1 } };
   window.scrollTo(0, 0);
 }
 
@@ -1293,8 +1294,28 @@ const COLS = {
   cust: [
     { k: 'customer', t: 'Customer' }, { k: 'nota', t: 'Jumlah nota', n: 1 },
     { k: 'penjualan', t: 'Penjualan', n: 1 }, { k: 'ppn', t: 'PPN 11%', n: 1 }, { k: 'piutang', t: 'Piutang', n: 1 }, { k: 'share', t: 'Porsi', n: 1 }
+  ],
+  bulan: [
+    { k: 'bulan', t: 'Bulan' }, { k: 'nota', t: 'Jumlah nota', n: 1 },
+    { k: 'penjualan', t: 'Penjualan', n: 1 }, { k: 'ppn', t: 'PPN 11%', n: 1 }, { k: 'piutang', t: 'Piutang', n: 1 }
   ]
 };
+
+/* rekap per bulan: dari awal periode terpilih sampai bulan data terakhir di sheet.
+   Bulan tanpa nota tetap tampil dengan nilai 0. */
+function monthAgg(rows) {
+  const all = filterRows(S.f.from, S.f.to, '').map(r => r.tgl.slice(0, 7)).sort();
+  if (!rows.length || !all.length) return [];
+  const first = S.f.from ? S.f.from.slice(0, 7) : all[0];
+  const last = all[all.length - 1];
+  const m = {};
+  for (let k = first; k <= last; k = nextMonth(k)) m[k] = { bulan: k, nota: 0, penjualan: 0, ppn: 0, piutang: 0 };
+  rows.forEach(r => {
+    const c = m[r.tgl.slice(0, 7)];
+    c.nota++; c.penjualan += r.penjualan; c.ppn += r.ppn; c.piutang += r.piutang;
+  });
+  return Object.values(m);
+}
 
 function custAgg(rows) {
   const m = {};
@@ -1309,13 +1330,14 @@ const cmp = (a, b) => (typeof a === 'number' && typeof b === 'number') ? a - b :
 
 function renderTable(rows) {
   const tab = S.tab, cols = COLS[tab];
-  const data = tab === 'nota' ? rows.slice() : custAgg(rows);
+  const data = tab === 'nota' ? rows.slice() : tab === 'cust' ? custAgg(rows) : monthAgg(rows);
   const { k, d } = S.sort[tab];
   data.sort((a, b) => cmp(a[k], b[k]) * d);
 
-  const pages = Math.max(1, Math.ceil(data.length / PAGE_SIZE));
+  const size = tab === 'bulan' ? Math.max(1, data.length) : PAGE_SIZE;   // per bulan: tampil semua
+  const pages = Math.max(1, Math.ceil(data.length / size));
   S.page = Math.min(S.page, pages);
-  const start = (S.page - 1) * PAGE_SIZE, slice = data.slice(start, start + PAGE_SIZE);
+  const start = (S.page - 1) * size, slice = data.slice(start, start + size);
 
   $('tHead').innerHTML = '<tr>' + cols.map(c => {
     const on = c.k === k, arrow = on ? (d > 0 ? '↑' : '↓') : '';
@@ -1330,6 +1352,10 @@ function renderTable(rows) {
         <td>${fmtDate(r.tgl)}</td><td class="cust" title="${esc(r.customer)}">${esc(r.customer)}</td>
         <td class="num">${num(r.penjualan)}</td><td class="num">${num(r.ppn)}</td><td class="num">${num(r.piutang)}</td></tr>`;
     }
+    if (tab === 'bulan') {
+      return `<tr><td>${monthLabel(r.bulan)}</td><td class="num">${num(r.nota)}</td>
+        <td class="num">${num(r.penjualan)}</td><td class="num">${num(r.ppn)}</td><td class="num">${num(r.piutang)}</td></tr>`;
+    }
     return `<tr><td class="cust" title="${esc(r.customer)}">${esc(r.customer)}</td><td class="num">${num(r.nota)}</td>
       <td class="num">${num(r.penjualan)}</td><td class="num">${num(r.ppn)}</td><td class="num">${num(r.piutang)}</td>
       <td class="num"><span class="bar"><i style="width:${Math.min(100, r.share)}%"></i></span>${pct(r.share)}</td></tr>`;
@@ -1338,6 +1364,8 @@ function renderTable(rows) {
   const tp = sum(rows, 'penjualan'), tn = sum(rows, 'ppn'), tu = sum(rows, 'piutang');
   $('tFoot').innerHTML = tab === 'nota'
     ? `<tr><td colspan="3">Total (${num(rows.length)} nota)</td><td class="num">${num(tp)}</td><td class="num">${num(tn)}</td><td class="num">${num(tu)}</td></tr>`
+    : tab === 'bulan'
+    ? `<tr><td>Total (${num(data.length)} bulan)</td><td class="num">${num(rows.length)}</td><td class="num">${num(tp)}</td><td class="num">${num(tn)}</td><td class="num">${num(tu)}</td></tr>`
     : `<tr><td>Total (${num(data.length)} customer)</td><td class="num">${num(rows.length)}</td><td class="num">${num(tp)}</td><td class="num">${num(tn)}</td><td class="num">${num(tu)}</td><td class="num">${tp ? '100%' : '-'}</td></tr>`;
 
   $('pInfo').textContent = data.length ? `Menampilkan ${start + 1}–${start + slice.length} dari ${num(data.length)}` : 'Tidak ada data';
@@ -1351,12 +1379,15 @@ function exportCsv() {
   const rows = filterRows(S.f.from, S.f.to, S.f.q).sort((a, b) => a.tgl.localeCompare(b.tgl) || cmp(a.nota, b.nota));
   if (!rows.length) return toast('Tidak ada data untuk diunduh.');
   const q = v => '"' + String(v).replace(/"/g, '""') + '"';
-  const lines = [['No. Nota', 'Tanggal Nota', 'Nama Customer', 'Penjualan', 'PPN 11%', 'Piutang'].map(q).join(';')]
+  const lines = S.tab === 'bulan'
+    ? [['Bulan', 'Jumlah nota', 'Penjualan', 'PPN 11%', 'Piutang'].map(q).join(';')]
+        .concat(monthAgg(rows).map(r => [q(monthLabel(r.bulan)), r.nota, r.penjualan, r.ppn, r.piutang].join(';')))
+    : [['No. Nota', 'Tanggal Nota', 'Nama Customer', 'Penjualan', 'PPN 11%', 'Piutang'].map(q).join(';')]
     .concat(rows.map(r => [q(r.nota), q(r.tgl.split('-').reverse().join('-')), q(r.customer), r.penjualan, r.ppn, r.piutang].join(';')));
   const blob = new Blob(['\ufeff' + lines.join('\r\n')], { type: 'text/csv;charset=utf-8' });
   const a = document.createElement('a');
   a.href = URL.createObjectURL(blob);
-  a.download = `omzet_${S.f.from || 'semua'}_${S.f.to || 'periode'}.csv`;
+  a.download = `omzet_${S.tab === 'bulan' ? 'perbulan_' : ''}${S.f.from || 'semua'}_${S.f.to || 'periode'}.csv`;
   document.body.appendChild(a); a.click(); a.remove();
   setTimeout(() => URL.revokeObjectURL(a.href), 1000);
 }
@@ -1442,7 +1473,7 @@ document.querySelector('[aria-label="Jenis tabel"]').addEventListener('click', e
 $('tHead').addEventListener('click', e => {
   const b = e.target.closest('[data-sort]'); if (!b) return;
   const s = S.sort[S.tab], k = b.dataset.sort;
-  if (s.k === k) s.d = -s.d; else { s.k = k; s.d = (k === 'customer' || k === 'nota' && S.tab === 'nota') ? 1 : -1; }
+  if (s.k === k) s.d = -s.d; else { s.k = k; s.d = (k === 'customer' || k === 'bulan' || k === 'nota' && S.tab === 'nota') ? 1 : -1; }
   S.page = 1; render();
 });
 $('pPrev').addEventListener('click', () => { S.page--; render(); });
