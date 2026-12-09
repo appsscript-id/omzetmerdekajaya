@@ -401,7 +401,6 @@ tfoot td{font-weight:800; border-bottom:0; border-top:2px solid var(--ink); back
     min-width:0;
   }
 
-  .filters .quick,
   .filters .q,
   .filters .reset-field{
     grid-column:1 / -1;
@@ -533,14 +532,6 @@ tfoot td{font-weight:800; border-bottom:0; border-top:2px solid var(--ink); back
   <div class="field">
     <label for="fTo">Sampai tanggal</label>
     <input type="date" id="fTo">
-  </div>
-
-  <div class="field quick">
-    <label id="lblQuick">Pilihan cepat</label>
-    <div class="yrs" id="fQuick" role="group" aria-labelledby="lblQuick">
-      <button type="button" class="btn" data-quick="0" aria-pressed="false">Bulan ini</button>
-      <button type="button" class="btn" data-quick="1" aria-pressed="false">Bulan lalu</button>
-    </div>
   </div>
 
   <div class="field q">
@@ -1140,16 +1131,7 @@ function initPeriods() {
   $('fYears').innerHTML = years.map(y => `<button type="button" class="btn" data-y="${y}" aria-pressed="false">${y}</button>`).join('');
   syncInputs();
 }
-/* bulan ini (0) atau bulan lalu (1) menurut tanggal di perangkat */
-function quickMonth(back) {
-  const d = new Date(), k = `${d.getFullYear()}-${pad2(d.getMonth() + 1)}`;
-  return back === '1' ? prevMonth(k) : k;
-}
 function updateYears() {
-  document.querySelectorAll('#fQuick button').forEach(b => {
-    const k = quickMonth(b.dataset.quick);
-    b.setAttribute('aria-pressed', String(S.f.from === k + '-01' && S.f.to === `${k}-${pad2(lastDay(k))}`));
-  });
   document.querySelectorAll('#fYears button').forEach(b => {
     const y = b.dataset.y;
     b.setAttribute('aria-pressed', (S.f.from === y + '-01-01' && S.f.to === y + '-12-31') ? 'true' : 'false');
@@ -1629,16 +1611,6 @@ $('fYears').addEventListener('click', e => {
     S.f.month = 'all'; applyMonth('all');
   } else {
     S.f.month = 'custom'; S.f.from = y + '-01-01'; S.f.to = y + '-12-31';
-  }
-  $('fMonth').value = S.f.month; syncInputs(); S.page = 1; render();
-});
-$('fQuick').addEventListener('click', e => {
-  const b = e.target.closest('button[data-quick]'); if (!b) return;
-  if (b.getAttribute('aria-pressed') === 'true') { S.f.month = 'all'; applyMonth('all'); }
-  else {
-    const k = quickMonth(b.dataset.quick);
-    S.f.month = [...$('fMonth').options].some(o => o.value === k) ? k : 'custom';
-    S.f.from = k + '-01'; S.f.to = `${k}-${pad2(lastDay(k))}`;
   }
   $('fMonth').value = S.f.month; syncInputs(); S.page = 1; render();
 });
