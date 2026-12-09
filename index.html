@@ -291,7 +291,7 @@ button,input,select{
 .card-h p{margin:2px 0 0; color:var(--muted); font-size:12px}
 .chart-box{position:relative; height:290px}
 .chart-box.tall{height:340px}
-.seg{display:inline-flex; background:var(--surface-2); border:1px solid var(--line); border-radius:var(--rs); padding:3px}
+.seg{display:inline-flex; flex-wrap:wrap; background:var(--surface-2); border:1px solid var(--line); border-radius:var(--rs); padding:3px}
 .seg button{border:0; background:transparent; height:28px; padding:0 12px; border-radius:calc(var(--rs) - 2px); font-size:12px; font-weight:600; color:var(--muted); cursor:pointer}
 .seg button[aria-pressed="true"]{background:var(--surface); color:var(--ink); box-shadow:0 0 0 1px var(--line)}
 
@@ -401,6 +401,7 @@ tfoot td{font-weight:800; border-bottom:0; border-top:2px solid var(--ink); back
     min-width:0;
   }
 
+  .filters .quick,
   .filters .q,
   .filters .reset-field{
     grid-column:1 / -1;
@@ -534,6 +535,14 @@ tfoot td{font-weight:800; border-bottom:0; border-top:2px solid var(--ink); back
     <input type="date" id="fTo">
   </div>
 
+  <div class="field quick">
+    <label id="lblQuick">Pilihan cepat</label>
+    <div class="yrs" id="fQuick" role="group" aria-labelledby="lblQuick">
+      <button type="button" class="btn" data-quick="0" aria-pressed="false">Bulan ini</button>
+      <button type="button" class="btn" data-quick="1" aria-pressed="false">Bulan lalu</button>
+    </div>
+  </div>
+
   <div class="field q">
     <label for="fQ">Cari customer atau nomor nota</label>
     <input
@@ -613,11 +622,17 @@ tfoot td{font-weight:800; border-bottom:0; border-top:2px solid var(--ink); back
           <button type="button" data-t="nota" aria-pressed="true">Daftar nota</button>
           <button type="button" data-t="cust" aria-pressed="false">Ringkasan customer</button>
           <button type="button" data-t="bulan" aria-pressed="false">Per bulan</button>
+          <button type="button" data-t="banding" aria-pressed="false">Banding tahun</button>
+          <button type="button" data-t="pasif" aria-pressed="false">Lama tidak order</button>
         </div>
         <div class="actions">
         <button class="btn primary" id="btnPdf" type="button">
           <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6M8 13h8M8 17h8"/></svg>
           <span>Simpan PDF</span>
+        </button>
+        <button class="btn primary" id="btnShare" type="button">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 2L11 13M22 2l-7 20-4-9-9-4z"/></svg>
+          <span>Kirim PDF</span>
         </button>
         <button class="btn" id="btnCsv" type="button">
           <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12M7 10l5 5 5-5M4 21h16"/></svg>
@@ -639,6 +654,7 @@ tfoot td{font-weight:800; border-bottom:0; border-top:2px solid var(--ink); back
           <button class="btn" id="pNext" type="button">Berikutnya</button>
         </span>
       </div>
+      <p class="note" id="tabNote" hidden></p>
       <p class="note" id="dupNote" hidden>Tanda “Nota ganda” muncul bila nomor nota yang sama tercatat lebih dari satu kali pada tahun yang sama. Biasanya itu data yang terpaste dua kali, jadi periksa dan hapus salah satunya.</p>
     </section>
   </div>
@@ -779,7 +795,7 @@ const S = {
   f: { month: 'all', from: '', to: '', q: '' },
   gran: 'auto',
   tab: 'nota', page: 1,
-  sort: { nota: { k: 'tgl', d: -1 }, cust: { k: 'penjualan', d: -1 }, bulan: { k: 'bulan', d: 1 } },
+  sort: { nota: { k: 'tgl', d: -1 }, cust: { k: 'penjualan', d: -1 }, bulan: { k: 'bulan', d: 1 }, banding: { k: 'm', d: 1 }, pasif: { k: 'hari', d: -1 } },
   charts: {}, loaded: false, pin: ''
 };
 
@@ -789,7 +805,7 @@ function resetView() {
   S.loadedOnce = false;          // supaya periode kembali ke "Semua periode"
   S.gran = 'auto';
   S.tab = 'nota'; S.page = 1;
-  S.sort = { nota: { k: 'tgl', d: -1 }, cust: { k: 'penjualan', d: -1 }, bulan: { k: 'bulan', d: 1 } };
+  S.sort = { nota: { k: 'tgl', d: -1 }, cust: { k: 'penjualan', d: -1 }, bulan: { k: 'bulan', d: 1 }, banding: { k: 'm', d: 1 }, pasif: { k: 'hari', d: -1 } };
   window.scrollTo(0, 0);
 }
 
@@ -1124,7 +1140,16 @@ function initPeriods() {
   $('fYears').innerHTML = years.map(y => `<button type="button" class="btn" data-y="${y}" aria-pressed="false">${y}</button>`).join('');
   syncInputs();
 }
+/* bulan ini (0) atau bulan lalu (1) menurut tanggal di perangkat */
+function quickMonth(back) {
+  const d = new Date(), k = `${d.getFullYear()}-${pad2(d.getMonth() + 1)}`;
+  return back === '1' ? prevMonth(k) : k;
+}
 function updateYears() {
+  document.querySelectorAll('#fQuick button').forEach(b => {
+    const k = quickMonth(b.dataset.quick);
+    b.setAttribute('aria-pressed', String(S.f.from === k + '-01' && S.f.to === `${k}-${pad2(lastDay(k))}`));
+  });
   document.querySelectorAll('#fYears button').forEach(b => {
     const y = b.dataset.y;
     b.setAttribute('aria-pressed', (S.f.from === y + '-01-01' && S.f.to === y + '-12-31') ? 'true' : 'false');
@@ -1309,6 +1334,38 @@ const COLS = {
   ]
 };
 
+/* banding tahun: tahun terpilih (atau tahun data terakhir) lawan tahun sebelumnya, pada bulan yang sama */
+function yearCompare() {
+  const maxDate = S.rows.reduce((a, r) => (r.tgl > a ? r.tgl : a), '');
+  const picked = (S.f.to || S.f.from || maxDate).slice(0, 4);
+  const year = picked > maxDate.slice(0, 4) ? maxDate.slice(0, 4) : picked;
+  const prev = String(+year - 1);
+  const end = year === maxDate.slice(0, 4) ? +maxDate.slice(5, 7) : 12;
+  const data = Array.from({ length: end }, (_, i) => ({ m: i + 1, lalu: 0, kini: 0 }));
+  filterRows('', '', S.f.q).forEach(r => {
+    const y = r.tgl.slice(0, 4), x = data[+r.tgl.slice(5, 7) - 1];
+    if (!x) return;
+    if (y === year) x.kini += r.penjualan; else if (y === prev) x.lalu += r.penjualan;
+  });
+  data.forEach(x => { x.selisih = x.kini - x.lalu; x.persen = x.lalu > 0 ? x.selisih / x.lalu * 100 : null; });
+  return { year, prev, data, hasPrev: S.rows.some(r => r.tgl.slice(0, 4) === prev) };
+}
+
+/* customer yang order terakhirnya lebih dari PASIF_DAYS hari sebelum tanggal data terakhir */
+const PASIF_DAYS = 60;
+function inactive() {
+  const ref = S.rows.reduce((a, r) => (r.tgl > a ? r.tgl : a), '');
+  const m = {};
+  filterRows('', '', S.f.q).forEach(r => {
+    const c = m[r.customer] || (m[r.customer] = { customer: r.customer, akhir: '', nota: 0, penjualan: 0 });
+    c.nota++; c.penjualan += r.penjualan; if (r.tgl > c.akhir) c.akhir = r.tgl;
+  });
+  const data = Object.values(m).map(c => Object.assign(c, { hari: daysBetween(c.akhir, ref) })).filter(c => c.hari > PASIF_DAYS);
+  return { ref, data };
+}
+
+const change = (d, p) => p === null ? '-' : `<b style="color:var(${d < 0 ? '--bad' : '--good'})">${d > 0 ? '▲ +' : d < 0 ? '▼ ' : ''}${pct(p)}</b>`;
+
 /* rekap per bulan: dari awal periode terpilih sampai bulan data terakhir di sheet.
    Bulan tanpa nota tetap tampil dengan nilai 0. */
 function monthAgg(rows) {
@@ -1337,12 +1394,21 @@ function custAgg(rows) {
 const cmp = (a, b) => (typeof a === 'number' && typeof b === 'number') ? a - b : String(a).localeCompare(String(b), 'id', { numeric: true });
 
 function renderTable(rows) {
-  const tab = S.tab, cols = COLS[tab];
-  const data = tab === 'nota' ? rows.slice() : tab === 'cust' ? custAgg(rows) : monthAgg(rows);
+  const tab = S.tab;
+  const yc = tab === 'banding' ? yearCompare() : null;
+  const ina = tab === 'pasif' ? inactive() : null;
+  const cols = tab === 'banding' ? [
+      { k: 'm', t: 'Bulan' }, { k: 'lalu', t: yc.prev, n: 1 }, { k: 'kini', t: yc.year, n: 1 },
+      { k: 'selisih', t: 'Selisih', n: 1 }, { k: 'persen', t: 'Naik / turun', n: 1 }
+    ] : tab === 'pasif' ? [
+      { k: 'customer', t: 'Customer' }, { k: 'akhir', t: 'Order terakhir' }, { k: 'hari', t: 'Sudah (hari)', n: 1 },
+      { k: 'nota', t: 'Jumlah nota', n: 1 }, { k: 'penjualan', t: 'Total penjualan', n: 1 }
+    ] : COLS[tab];
+  const data = yc ? yc.data : ina ? ina.data : tab === 'nota' ? rows.slice() : tab === 'cust' ? custAgg(rows) : monthAgg(rows);
   const { k, d } = S.sort[tab];
   data.sort((a, b) => cmp(a[k], b[k]) * d);
 
-  const size = tab === 'bulan' ? Math.max(1, data.length) : PAGE_SIZE;   // per bulan: tampil semua
+  const size = (tab === 'bulan' || tab === 'banding') ? Math.max(1, data.length) : PAGE_SIZE;   // per bulan: tampil semua
   const pages = Math.max(1, Math.ceil(data.length / size));
   S.page = Math.min(S.page, pages);
   const start = (S.page - 1) * size, slice = data.slice(start, start + size);
@@ -1360,6 +1426,14 @@ function renderTable(rows) {
         <td>${fmtDate(r.tgl)}</td><td class="cust" title="${esc(r.customer)}">${esc(r.customer)}</td>
         <td class="num">${num(r.penjualan)}</td><td class="num">${num(r.ppn)}</td><td class="num">${num(r.piutang)}</td></tr>`;
     }
+    if (tab === 'banding') {
+      return `<tr><td>${MON_L[r.m - 1]}</td><td class="num">${num(r.lalu)}</td><td class="num">${num(r.kini)}</td>
+        <td class="num">${num(r.selisih)}</td><td class="num">${change(r.selisih, r.persen)}</td></tr>`;
+    }
+    if (tab === 'pasif') {
+      return `<tr><td class="cust" title="${esc(r.customer)}">${esc(r.customer)}</td><td>${fmtDate(r.akhir)}</td>
+        <td class="num">${num(r.hari)}</td><td class="num">${num(r.nota)}</td><td class="num">${num(r.penjualan)}</td></tr>`;
+    }
     if (tab === 'bulan') {
       return `<tr><td>${monthLabel(r.bulan)}</td><td class="num">${num(r.nota)}</td>
         <td class="num">${num(r.penjualan)}</td><td class="num">${num(r.ppn)}</td><td class="num">${num(r.piutang)}</td></tr>`;
@@ -1367,7 +1441,7 @@ function renderTable(rows) {
     return `<tr><td class="cust" title="${esc(r.customer)}">${esc(r.customer)}</td><td class="num">${num(r.nota)}</td>
       <td class="num">${num(r.penjualan)}</td><td class="num">${num(r.ppn)}</td><td class="num">${num(r.piutang)}</td>
       <td class="num"><span class="bar"><i style="width:${Math.min(100, r.share)}%"></i></span>${pct(r.share)}</td></tr>`;
-  }).join('') : `<tr><td colspan="${cols.length}" style="text-align:center;padding:36px;color:var(--muted)">Tidak ada nota pada filter ini. Ubah periode atau hapus kata pencarian.</td></tr>`;
+  }).join('') : `<tr><td colspan="${cols.length}" style="text-align:center;padding:36px;color:var(--muted)">${tab === 'pasif' ? 'Tidak ada customer yang lama tidak order.' : 'Tidak ada nota pada filter ini. Ubah periode atau hapus kata pencarian.'}</td></tr>`;
 
   const tp = sum(rows, 'penjualan'), tn = sum(rows, 'ppn'), tu = sum(rows, 'piutang');
   $('tFoot').innerHTML = tab === 'nota'
@@ -1376,9 +1450,21 @@ function renderTable(rows) {
     ? `<tr><td>Total (${num(data.length)} bulan)</td><td class="num">${num(rows.length)}</td><td class="num">${num(tp)}</td><td class="num">${num(tn)}</td><td class="num">${num(tu)}</td></tr>`
     : `<tr><td>Total (${num(data.length)} customer)</td><td class="num">${num(rows.length)}</td><td class="num">${num(tp)}</td><td class="num">${num(tn)}</td><td class="num">${num(tu)}</td><td class="num">${tp ? '100%' : '-'}</td></tr>`;
 
+  if (yc) {
+    const a = sum(data, 'lalu'), b = sum(data, 'kini');
+    $('tFoot').innerHTML = `<tr><td>Total</td><td class="num">${num(a)}</td><td class="num">${num(b)}</td><td class="num">${num(b - a)}</td><td class="num">${change(b - a, a > 0 ? (b - a) / a * 100 : null)}</td></tr>`;
+  }
+  if (ina) $('tFoot').innerHTML = `<tr><td colspan="3">Total (${num(data.length)} customer)</td><td class="num">${num(sum(data, 'nota'))}</td><td class="num">${num(sum(data, 'penjualan'))}</td></tr>`;
+
+  const note = $('tabNote');
+  note.hidden = !(yc || ina);
+  if (yc) note.textContent = `Penjualan sebelum PPN, ${yc.year} dibanding ${yc.prev}, pada bulan yang sama. Bulan terakhir bisa belum penuh.` + (yc.hasPrev ? '' : ` Data tahun ${yc.prev} belum ada di sheet.`);
+  if (ina && ina.ref) note.textContent = `Tidak order lebih dari ${PASIF_DAYS} hari, dihitung sampai tanggal data terakhir (${fmtDate(ina.ref)}). Filter tanggal tidak berlaku di tab ini.`;
+
   $('pInfo').textContent = data.length ? `Menampilkan ${start + 1}–${start + slice.length} dari ${num(data.length)}` : 'Tidak ada data';
   $('pPrev').disabled = S.page <= 1; $('pNext').disabled = S.page >= pages;
-  $('btnPdf').hidden = tab === 'cust';
+  $('btnPdf').hidden = $('btnShare').hidden = !(tab === 'nota' || tab === 'bulan');
+  $('btnCsv').hidden = !!(yc || ina);
   $('dupNote').hidden = !(tab === 'nota' && anyDup);
   document.querySelectorAll('[data-t]').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.t === tab)));
 }
@@ -1404,7 +1490,7 @@ function exportCsv() {
 /* ---------- laporan PDF (A4) ---------- */
 const COMPANY = 'MERDEKA JAYA';
 
-function exportPdf() {
+function exportPdf(share) {
   if (!window.jspdf) return toast('Pembuat PDF belum termuat. Periksa internet lalu muat ulang halaman.');
   const monthly = S.tab === 'bulan';
   const rows = filterRows(S.f.from, S.f.to, S.f.q).sort((a, b) => a.tgl.localeCompare(b.tgl) || cmp(a.nota, b.nota));
@@ -1465,7 +1551,19 @@ function exportPdf() {
     doc.text(`${COMPANY} - ${monthly ? 'Penjualan per Bulan' : 'Daftar Nota'}`, M, H - 9);
     doc.text(`Halaman ${i} dari ${n}`, W - M, H - 9, { align: 'right' });
   }
-  doc.save(`laporan_${monthly ? 'perbulan' : 'daftar_nota'}_${from}_${to}.pdf`);
+  const name = `laporan_${monthly ? 'perbulan' : 'daftar_nota'}_${from}_${to}.pdf`;
+  if (share !== true) return doc.save(name);
+  sharePdf(doc, name);
+}
+
+/* kirim lewat menu Bagikan HP (WhatsApp, email, dll). Bila tidak didukung, file diunduh. */
+function sharePdf(doc, name) {
+  const fallback = () => { doc.save(name); toast('PDF diunduh. Lampirkan file itu di WhatsApp.'); };
+  try {
+    const file = new File([doc.output('blob')], name, { type: 'application/pdf' });
+    if (!navigator.canShare || !navigator.canShare({ files: [file] })) return fallback();
+    navigator.share({ files: [file], title: name }).catch(e => { if (e.name !== 'AbortError') fallback(); });
+  } catch (e) { fallback(); }
 }
 
 /* ============================================================
@@ -1534,6 +1632,16 @@ $('fYears').addEventListener('click', e => {
   }
   $('fMonth').value = S.f.month; syncInputs(); S.page = 1; render();
 });
+$('fQuick').addEventListener('click', e => {
+  const b = e.target.closest('button[data-quick]'); if (!b) return;
+  if (b.getAttribute('aria-pressed') === 'true') { S.f.month = 'all'; applyMonth('all'); }
+  else {
+    const k = quickMonth(b.dataset.quick);
+    S.f.month = [...$('fMonth').options].some(o => o.value === k) ? k : 'custom';
+    S.f.from = k + '-01'; S.f.to = `${k}-${pad2(lastDay(k))}`;
+  }
+  $('fMonth').value = S.f.month; syncInputs(); S.page = 1; render();
+});
 let qTimer;
 $('fQ').addEventListener('input', e => { clearTimeout(qTimer); qTimer = setTimeout(() => { S.f.q = e.target.value; S.page = 1; render(); }, 200); });
 $('btnReset').addEventListener('click', () => {
@@ -1549,13 +1657,14 @@ document.querySelector('[aria-label="Jenis tabel"]').addEventListener('click', e
 $('tHead').addEventListener('click', e => {
   const b = e.target.closest('[data-sort]'); if (!b) return;
   const s = S.sort[S.tab], k = b.dataset.sort;
-  if (s.k === k) s.d = -s.d; else { s.k = k; s.d = (k === 'customer' || k === 'bulan' || k === 'nota' && S.tab === 'nota') ? 1 : -1; }
+  if (s.k === k) s.d = -s.d; else { s.k = k; s.d = (k === 'customer' || k === 'bulan' || k === 'm' || k === 'akhir' || k === 'nota' && S.tab === 'nota') ? 1 : -1; }
   S.page = 1; render();
 });
 $('pPrev').addEventListener('click', () => { S.page--; render(); });
 $('pNext').addEventListener('click', () => { S.page++; render(); });
 $('btnCsv').addEventListener('click', exportCsv);
-$('btnPdf').addEventListener('click', exportPdf);
+$('btnPdf').addEventListener('click', () => exportPdf(false));
+$('btnShare').addEventListener('click', () => exportPdf(true));
 
 /* ============================================================
    PASANG SEBAGAI APLIKASI (PWA)
